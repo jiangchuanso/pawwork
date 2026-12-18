@@ -29,7 +29,8 @@ async function writeLocalizedMacDisplayName(resourcesDir: string, channel: PawWo
   }
 }
 
-const repositoryUrl = (channel: PawWorkChannel) => `https://github.com/Astro-Han/${getPublishConfig(channel)?.repo ?? "pawwork"}`
+const repositoryUrl = (channel: PawWorkChannel) =>
+  `https://github.com/${PAWWORK_RELEASE_OWNER}/${getPublishConfig(channel)?.repo ?? "pawwork"}`
 
 const getBase = (channel: PawWorkChannel): Configuration => ({
   artifactName: "pawwork-${os}-${arch}-${version}.${ext}",
@@ -151,13 +152,16 @@ const getBase = (channel: PawWorkChannel): Configuration => ({
     installerHeaderIcon: `resources/icons/icon.ico`,
   },
   linux: {
-    // Dedicated size directory: generate-icons.ts wipes resources/icons on
-    // every macOS build, while electron-builder maps each NxN.png here to
-    // /usr/share/icons/hicolor/<N>x<N>/apps/<name>.png. Kylin V10's panel,
-    // start menu and taskbar each look up a different size.
+    // Dedicated size directory, separate from resources/icons/ which
+    // scripts/generate-icons.ts wipes and regenerates on macOS builds.
+    // electron-builder maps each NxN.png to
+    // /usr/share/icons/hicolor/<N>x<N>/apps/<executableName>.png; a single
+    // PNG would only produce one size, while Kylin V10's panel, start menu
+    // and taskbar each look up a different size.
     icon: path.join(path.dirname(fileURLToPath(import.meta.url)), "resources/icons-linux"),
-    // Only arm64 is built (see build.yml's linux target); requesting x64 here
-    // would make electron-builder package a deb it has no runtime for.
+    // Only arm64 is built (see build.yml's linux target); x64 is intentionally
+    // absent so electron-builder does not try to produce an x64 deb it has no
+    // runtime for.
     target: [{ target: "deb", arch: ["arm64"] }],
     category: "Development",
     maintainer: "PawWork",
