@@ -220,7 +220,7 @@ const fs = require('node:fs');
 const file = process.env.MIRROR_TEST_STATE;
 const state = JSON.parse(fs.readFileSync(file, 'utf8'));
 const args = process.argv.slice(2);
-if (args[1] === 's3' && args[2] === 'cp') {
+if (args[0] === 's3' && args[1] === 'cp') {
   const key = args[3].replace(/^s3:\\/\\/[^/]+\\//, '');
   const size = fs.statSync(args[2]).size;
   state.uploads.push(key);
