@@ -30,10 +30,14 @@ const RELEASE_PAGE_SIZE = 100
 // misbehaving endpoint from looping forever.
 const RELEASE_PAGE_LIMIT = 100
 
-export function releaseAssetNames(version: string) {
+export function releaseAssetNames(
+  version: string,
+  targets: readonly (typeof RELEASE_TARGETS)[number][] = RELEASE_TARGETS,
+) {
+  const metadataFiles = [...new Set(targets.map((target) => target.metadata))]
   return [
     ...new Set([
-      ...RELEASE_TARGETS.flatMap((target) => {
+      ...targets.flatMap((target) => {
         const assets = [
           releaseAssetName(target, version, target.installerExt),
           releaseAssetName(target, version, target.updaterExt),
@@ -44,7 +48,7 @@ export function releaseAssetNames(version: string) {
         }
         return assets
       }),
-      ...METADATA_FILES,
+      ...metadataFiles,
     ]),
   ]
 }

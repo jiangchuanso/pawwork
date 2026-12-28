@@ -31,6 +31,7 @@ Create or update the GitHub Release body before publishing the release. Use Engl
 - [macOS Apple Silicon](https://github.com/Astro-Han/pawwork/releases/download/vX.Y.Z/pawwork-mac-arm64-X.Y.Z.dmg)
 - [macOS Intel](https://github.com/Astro-Han/pawwork/releases/download/vX.Y.Z/pawwork-mac-x64-X.Y.Z.dmg)
 - [Windows](https://github.com/Astro-Han/pawwork/releases/download/vX.Y.Z/pawwork-win-x64-X.Y.Z.exe)
+- [Linux ARM64 (deb)](https://github.com/Astro-Han/pawwork/releases/download/vX.Y.Z/pawwork-linux-arm64-X.Y.Z.deb)
 
 ## App Update Notice
 
@@ -49,6 +50,7 @@ Create or update the GitHub Release body before publishing the release. Use Engl
 - macOS Apple Silicon submit/finalize completed successfully, including notarization.
 - macOS Intel submit/finalize completed successfully, including notarization.
 - Windows x64 release build completed successfully.
+- Linux arm64 deb release build completed successfully.
 - vX.Y.Z is published as the latest release.
 
 ## 中文版本
@@ -58,6 +60,7 @@ Create or update the GitHub Release body before publishing the release. Use Engl
 - [macOS Apple 芯片](https://github.com/Astro-Han/pawwork/releases/download/vX.Y.Z/pawwork-mac-arm64-X.Y.Z.dmg)
 - [macOS Intel 芯片](https://github.com/Astro-Han/pawwork/releases/download/vX.Y.Z/pawwork-mac-x64-X.Y.Z.dmg)
 - [Windows](https://github.com/Astro-Han/pawwork/releases/download/vX.Y.Z/pawwork-win-x64-X.Y.Z.exe)
+- [Linux ARM64（deb）](https://github.com/Astro-Han/pawwork/releases/download/vX.Y.Z/pawwork-linux-arm64-X.Y.Z.deb)
 
 ### 主要更新
 
@@ -102,9 +105,10 @@ Build and publish the Windows installer:
 
 ```bash
 gh workflow run build.yml --repo Astro-Han/pawwork --ref main -f phase=full -f channel=prod -f target=windows -f arch=x64
+gh workflow run build.yml --repo Astro-Han/pawwork --ref main -f phase=full -f channel=prod -f target=linux -f arch=arm64
 ```
 
-> **All three final targets must be the same build commit.** mac finalize rebuilds from the commit pinned by its submit snapshot tag (`source_sha`), while the Windows `full` build uses the current `main` HEAD (`github.sha`). If `main` moves between the macOS submits and the Windows build, the targets disagree and the auto-publisher (Step 4) refuses to publish — by design. Freeze `main` for the duration of the release, or confirm the Windows build's commit matches the macOS `source_sha` before expecting auto-publish to fire.
+> **All four final targets must be the same build commit.** mac finalize rebuilds from the commit pinned by its submit snapshot tag (`source_sha`), while the Windows and Linux `full` builds use the current `main` HEAD (`github.sha`). If `main` moves between the macOS submits and the Windows/Linux builds, the targets disagree and the auto-publisher (Step 4) refuses to publish — by design. Freeze `main` for the duration of the release, or confirm the Windows and Linux builds' commits match the macOS `source_sha` before expecting auto-publish to fire.
 
 ## 4. Publish
 
@@ -118,9 +122,9 @@ gh release view vX.Y.Z --repo Astro-Han/pawwork --json isDraft,isPrerelease,targ
 
 - **Published** (`isDraft: false`, `targetCommitish` = the build commit) → done, go to Step 6.
 - **Still a draft, a target missing** (the step logged `wait`) → finish or re-run the missing target; its own tail step will publish. Do not publish by hand.
-- **The step failed** (mixed-source, updater-metadata drift, or a missing/empty provenance marker) → **do not publish.** The guard is refusing a release built from more than one commit or with mismatched metadata. Rebuild all three targets from a single commit (see the same-commit note in Step 3) and let auto-publish run.
+- **The step failed** (mixed-source, updater-metadata drift, or a missing/empty provenance marker) → **do not publish.** The guard is refusing a release built from more than one commit or with mismatched metadata. Rebuild all four targets from a single commit (see the same-commit note in Step 3) and let auto-publish run.
 
-Manual publish is a **last resort** for recovering a release the pipeline genuinely cannot finish. It bypasses every guard (completeness, single-source markers, the updater-metadata hash anchor, seal/re-read), so only after you have confirmed the draft holds all three installers AND they were built from the same commit, publish and pin the tag to that commit:
+Manual publish is a **last resort** for recovering a release the pipeline genuinely cannot finish. It bypasses every guard (completeness, single-source markers, the updater-metadata hash anchor, seal/re-read), so only after you have confirmed the draft holds all four installers AND they were built from the same commit, publish and pin the tag to that commit:
 
 ```bash
 # LAST RESORT — bypasses the auto-publisher's safety checks.
@@ -146,11 +150,12 @@ Then confirm the landing page points at the new version on R2:
 ```bash
 curl -fsSL https://dl.pawwork.ai/latest.json            # "version" should read X.Y.Z
 curl -fsI https://dl.pawwork.ai/pawwork-mac-arm64-X.Y.Z.dmg | head -1   # expect HTTP/2 200
+curl -fsI https://dl.pawwork.ai/pawwork-linux-arm64-X.Y.Z.deb | head -1 # expect HTTP/2 200
 ```
 
 If `latest.json` still shows the previous version, the mirror has not finished — do not announce the release until it does. The mirror fails closed, so a failed run leaves the site pointing at the previous good release.
 
-After uploading and switching the pointers, the same workflow removes superseded R2 installers. It retains the complete versions referenced by both the v1 (`latest.yml`, `latest-mac.yml`) and v2 (`latest-v2.yml`, `latest-v2-mac.yml`) channels, all pointer files, and every historical `.blockmap`. The website manifest must agree with v2, and both retained versions must be complete before any deletion. Historical releases remain on GitHub; retired R2 installer URLs stop working. Mirror and cleanup runs share one bucket-wide concurrency group.
+After uploading and switching the pointers, the same workflow removes superseded R2 installers. It retains the complete versions referenced by both the v1 (`latest.yml`, `latest-mac.yml`) and v2 (`latest-v2.yml`, `latest-v2-mac.yml`, `latest-v2-linux-arm64.yml`) channels, all pointer files, and every historical `.blockmap`. The v1 release predates Linux, so its retention does not require a Linux deb; the website manifest must agree with v2, and both retained versions must be complete for their respective target sets before any deletion. Historical releases remain on GitHub; retired R2 installer URLs stop working. Mirror and cleanup runs share one bucket-wide concurrency group.
 
 To preview cleanup without uploading a release:
 
@@ -182,9 +187,11 @@ The helper verifies:
 - `pawwork-mac-arm64-X.Y.Z.dmg` exists.
 - `pawwork-mac-x64-X.Y.Z.dmg` exists.
 - `pawwork-win-x64-X.Y.Z.exe` exists.
+- `pawwork-linux-arm64-X.Y.Z.deb` exists.
 - versioned updater `.zip` and `.blockmap` assets exist.
 - `latest-v2.yml` points to `pawwork-win-x64-X.Y.Z.exe`.
 - `latest-v2-mac.yml` includes both `pawwork-mac-arm64-X.Y.Z.zip` and `pawwork-mac-x64-X.Y.Z.zip`.
+- `latest-v2-linux-arm64.yml` points to `pawwork-linux-arm64-X.Y.Z.deb`.
 
 Fresh packaged startup and product behavior are owned by the `desktop-smoke` Electron/CDP workflow. Do not recreate a second release gate from implementation-specific log markers.
 

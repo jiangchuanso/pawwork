@@ -35,7 +35,7 @@ import { failingProfileBundle, removeProfileBundle } from "./dsh-profile-repair"
 import { migrateDshHome, resolveDshHome } from "./pawwork-home"
 import { initLogging } from "./logging"
 import { detectSystemMenuLocale, type MenuLocale } from "./menu-labels"
-import { createUpdateFeed, githubFeed, r2Feed, type FeedTarget } from "./update-feed"
+import { createUpdateFeed, githubFeed, r2Feed, updateChannelFile, type FeedTarget } from "./update-feed"
 import { applyUserShellPath } from "./user-shell-env"
 import { PAWWORK_GITHUB_ISSUE_URL } from "./support-links"
 import { createUpdaterController } from "./updater"
@@ -59,7 +59,7 @@ const UPDATE_FEED_TIMEOUT_MS = 10_000
 // Silent re-check cadence while the app runs: frequent enough that users who
 // never quit pick up a release the same day, sparse enough to stay noise-free.
 const UPDATE_CHECK_INTERVAL_MS = 4 * 60 * 60 * 1000
-const UPDATE_CHANNEL_FILE = process.platform === "win32" ? `${UPDATE_CHANNEL}.yml` : `${UPDATE_CHANNEL}-mac.yml`
+const UPDATE_CHANNEL_FILE = updateChannelFile(process.platform, process.arch, UPDATE_CHANNEL)
 const LATEST_RELEASE_URL = `https://github.com/${UPDATE_GITHUB_OWNER}/${UPDATE_GITHUB_REPO}/releases/latest`
 // Shown when a second launch finds the data already in use. Without it the Dock
 // icon bounces once and the launch disappears with nothing said.

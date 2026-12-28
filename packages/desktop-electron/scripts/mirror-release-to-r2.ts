@@ -34,6 +34,12 @@ const IMMUTABLE_CACHE = "public, max-age=31536000, immutable"
 const POINTER_CACHE = "no-cache, must-revalidate"
 const MANIFEST_NAME = "latest.json"
 const RETENTION_POINTERS = ["latest-mac.yml", "latest.yml", ...METADATA_FILES, MANIFEST_NAME]
+// Linux was added after v1's `latest-mac.yml` / `latest.yml` pointers were
+// frozen, so its pointer is optional until the first Linux-enabled mirror.
+const LINUX_METADATA_FILES = new Set<string>(
+  RELEASE_TARGETS.filter((target) => target.os === "linux").map((target) => target.metadata),
+)
+const LEGACY_TARGETS = RELEASE_TARGETS.filter((target) => target.os !== "linux")
 const execFileAsync = promisify(execFile)
 
 export type UploadStep = { name: string; cacheControl: string; manifest?: boolean }
@@ -87,21 +93,33 @@ type MirrorObject = { Key: string; Size: number }
 // clients updating from older versions; GitHub owns the full release archive.
 export function cleanupPlan(objects: MirrorObject[], pointers: Record<string, string>, publicBase: string): string[] {
   for (const name of RETENTION_POINTERS) {
-    if (!pointers[name]) throw new Error(`Missing retention pointer: ${name}`)
+    if (!pointers[name] && !LINUX_METADATA_FILES.has(name)) {
+      throw new Error(`Missing retention pointer: ${name}`)
+    }
   }
   const present = new Set(objects.filter((object) => object.Size > 0).map((object) => object.Key))
-  const versions = [
-    ["latest-mac.yml", "latest.yml"],
-    METADATA_FILES,
-  ].map((channel) => {
-    const version = parseUpdaterVersion(pointers[channel[0]])
-    if (!version || !/^\d{4}\.\d+\.\d+$/.test(version)) throw new Error(`Invalid version in ${channel[0]}`)
-    const assets = new Set(releaseAssetNames(version).filter((name) => name.startsWith("pawwork-")))
-    for (const name of channel) {
+  // v1's retained release predates Linux; v2 uses the full target matrix once
+  // its Linux pointer exists.
+  const v2Targets = METADATA_FILES.some((name) => LINUX_METADATA_FILES.has(name) && pointers[name])
+    ? RELEASE_TARGETS
+    : LEGACY_TARGETS
+  const channels = [
+    { names: ["latest-mac.yml", "latest.yml"], targets: LEGACY_TARGETS },
+    {
+      names: METADATA_FILES.filter((name) => !LINUX_METADATA_FILES.has(name) || pointers[name]),
+      targets: v2Targets,
+    },
+  ]
+  const versions = channels.map(({ names, targets }) => {
+    const version = parseUpdaterVersion(pointers[names[0]])
+    if (!version || !/^\d{4}\.\d+\.\d+$/.test(version)) throw new Error(`Invalid version in ${names[0]}`)
+    const assets = new Set(releaseAssetNames(version, targets).filter((name) => name.startsWith("pawwork-")))
+    for (const name of names) {
       if (parseUpdaterVersion(pointers[name]) !== version) throw new Error(`Channel version mismatch: ${name}`)
       const refs = pointerReferencedAssets(pointers[name])
-      const targets = RELEASE_TARGETS.filter((target) => name.includes("-mac.") ? target.os === "mac" : target.os === "win")
-      if (refs.some((ref) => !assets.has(ref)) || targets.some((target) =>
+      // Select by declared metadata, never by guessing an OS from the filename.
+      const channelTargets = targets.filter((target) => target.metadata === name)
+      if (refs.some((ref) => !assets.has(ref)) || channelTargets.some((target) =>
         !refs.includes(releaseAssetName(target, version, target.updaterExt)))) {
         throw new Error(`Invalid retention references: ${name}`)
       }
@@ -115,11 +133,16 @@ export function cleanupPlan(objects: MirrorObject[], pointers: Record<string, st
   if (!manifest || Object.entries(expected).some(([key, value]) => manifest[key] !== value)) {
     throw new Error("latest.json does not match the v2 update channel")
   }
-  const retained = new Set(versions.flatMap((version) => releaseAssetNames(version)))
+  const retained = new Set([
+    ...releaseAssetNames(versions[0], LEGACY_TARGETS),
+    ...releaseAssetNames(versions[1], v2Targets),
+  ])
   return objects.map((object) => object.Key).filter((name) => {
     if (retained.has(name)) return false
-    const match = name.match(/^pawwork-(?:mac-(?:arm64|x64)|win-x64)-(\d{4}\.\d+\.\d+)\.(?:dmg|zip|exe)$/)
-    return match !== null && releaseAssetNames(match[1]).includes(name)
+    const match = name.match(/^pawwork-([a-z]+-[a-z0-9]+)-(\d{4}\.\d+\.\d+)\.(dmg|zip|exe|deb)$/)
+    return match !== null
+      && RELEASE_TARGETS.some((target) => `${target.os}-${target.arch}` === match[1])
+      && releaseAssetNames(match[2]).includes(name)
   }).sort()
 }
 
@@ -127,6 +150,7 @@ const CONTENT_TYPES: Record<string, string> = {
   dmg: "application/x-apple-diskimage",
   exe: "application/octet-stream",
   zip: "application/zip",
+  deb: "application/vnd.debian.binary-package",
   yml: "text/yaml",
   json: "application/json",
   blockmap: "application/octet-stream",
@@ -146,6 +170,20 @@ function requireEnv(key: string): string {
 async function run(cmd: string[]): Promise<string> {
   const { stdout } = await execFileAsync(cmd[0], cmd.slice(1))
   return stdout
+}
+
+// An absent object on R2 is `NoSuchKey`. Only newly added channels may be
+// absent on the first Linux-enabled mirror; every other missing pointer is a
+// real error and must still fail closed.
+async function getPointer(bucket: string, endpoint: string, name: string, file: string): Promise<string | undefined> {
+  try {
+    await run(["aws", "s3api", "get-object", "--key", name, file, "--bucket", bucket, "--endpoint-url", endpoint])
+    return await readFile(file, "utf8")
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    if (message.includes("NoSuchKey")) return undefined
+    throw error
+  }
 }
 
 async function main() {
@@ -186,9 +224,8 @@ async function cleanup({ dir, bucket, endpoint, publicBase }: Pick<MirrorArgs, "
   const readPointers = async () => {
     const pointers: Record<string, string> = {}
     for (const name of RETENTION_POINTERS) {
-      const file = join(dir, name)
-      await aws(["get-object", "--key", name, file])
-      pointers[name] = await readFile(file, "utf8")
+      const current = await getPointer(bucket, endpoint, name, join(dir, name))
+      if (current !== undefined) pointers[name] = current
     }
     return pointers
   }
@@ -235,9 +272,12 @@ async function mirror({ assets, tag, repo, dir, bucket, endpoint, publicBase, ve
   // Retrying an old tag must not roll back the live feed and then prune the
   // newer installers that clients already discovered.
   for (const name of METADATA_FILES) {
-    const currentFile = join(dir, `current-${name}`)
-    await run(["aws", "s3api", "get-object", "--key", name, currentFile, "--bucket", bucket, "--endpoint-url", endpoint])
-    const currentVersion = parseUpdaterVersion(await readFile(currentFile, "utf8"))
+    const current = await getPointer(bucket, endpoint, name, join(dir, `current-${name}`))
+    if (current === undefined) {
+      if (!LINUX_METADATA_FILES.has(name)) throw new Error(`Missing R2 pointer: ${name}; refusing to mirror`)
+      continue
+    }
+    const currentVersion = parseUpdaterVersion(current)
     if (!currentVersion) throw new Error(`R2 ${name} has no version; refusing to mirror`)
     if (gt(currentVersion, version)) {
       throw new Error(`Refusing to replace R2 version ${currentVersion} with older version ${version}`)

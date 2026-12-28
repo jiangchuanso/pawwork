@@ -22,6 +22,7 @@ describe("buildManifest", () => {
       macArm64: "https://dl.pawwork.ai/pawwork-mac-arm64-2026.5.29.dmg",
       macX64: "https://dl.pawwork.ai/pawwork-mac-x64-2026.5.29.dmg",
       winX64: "https://dl.pawwork.ai/pawwork-win-x64-2026.5.29.exe",
+      linuxArm64: "https://dl.pawwork.ai/pawwork-linux-arm64-2026.5.29.deb",
     })
   })
 
@@ -47,9 +48,15 @@ describe("buildManifest", () => {
 describe("R2 installer retention", () => {
   const base = "https://dl.pawwork.ai"
   const versions = ["2026.8.5", "2026.9.13", "2026.10.1"]
-  const objects = versions.flatMap((version) => releaseAssetNames(version)
-    .filter((name) => name.startsWith("pawwork-"))
-    .map((Key) => ({ Key, Size: 100 })))
+  const legacyTargets = RELEASE_TARGETS.filter((target) => target.os !== "linux")
+  // v1 and the middle version predate Linux; only the current v2 release ships
+  // a deb, and a superseded deb from 2026.9.13 must be eligible for cleanup.
+  const objects = [
+    ...versions.flatMap((version, index) => releaseAssetNames(version, index === 2 ? RELEASE_TARGETS : legacyTargets)
+      .filter((name) => name.startsWith("pawwork-"))
+      .map((Key) => ({ Key, Size: 100 }))),
+    { Key: "pawwork-linux-arm64-2026.9.13.deb", Size: 100 },
+  ]
   const metadata = (version: string, os: string) => `version: ${version}\nfiles:\n${RELEASE_TARGETS
     .filter((target) => target.os === os)
     .map((target) => `  - url: pawwork-${target.os}-${target.arch}-${version}.${target.updaterExt}`)
@@ -59,6 +66,7 @@ describe("R2 installer retention", () => {
     "latest.yml": metadata(versions[0], "win"),
     "latest-v2-mac.yml": metadata(versions[2], "mac"),
     "latest-v2.yml": metadata(versions[2], "win"),
+    "latest-v2-linux-arm64.yml": metadata(versions[2], "linux"),
     "latest.json": JSON.stringify(buildManifest(versions[2], base)),
   }
 
@@ -66,12 +74,27 @@ describe("R2 installer retention", () => {
     const inventory = [...objects, ...Object.keys(pointers).map((Key) => ({ Key, Size: 1 })),
       { Key: "other.dmg", Size: 1 }, { Key: "archive/pawwork-win-x64-2026.9.13.exe", Size: 1 }]
     expect(cleanupPlan(inventory, pointers, base)).toEqual([
+      "pawwork-linux-arm64-2026.9.13.deb",
       "pawwork-mac-arm64-2026.9.13.dmg",
       "pawwork-mac-arm64-2026.9.13.zip",
       "pawwork-mac-x64-2026.9.13.dmg",
       "pawwork-mac-x64-2026.9.13.zip",
       "pawwork-win-x64-2026.9.13.exe",
     ])
+  })
+
+  test("accepts a pre-Linux v2 channel with no Linux pointer or deb", () => {
+    const preLinuxPointers = {
+      "latest-mac.yml": metadata(versions[0], "mac"),
+      "latest.yml": metadata(versions[0], "win"),
+      "latest-v2-mac.yml": metadata(versions[1], "mac"),
+      "latest-v2.yml": metadata(versions[1], "win"),
+      "latest.json": JSON.stringify(buildManifest(versions[1], base)),
+    }
+    const preLinuxObjects = versions.slice(0, 2).flatMap((version) => releaseAssetNames(version, legacyTargets)
+      .filter((name) => name.startsWith("pawwork-"))
+      .map((Key) => ({ Key, Size: 100 })))
+    expect(cleanupPlan(preLinuxObjects, preLinuxPointers, base)).toEqual([])
   })
 
   test("refuses cleanup when a channel, manifest or retained artifact is incomplete", () => {
@@ -81,6 +104,7 @@ describe("R2 installer retention", () => {
     expect(() => cleanupPlan(objects, { ...pointers, "latest.json": JSON.stringify(buildManifest(versions[1], base)) }, base)).toThrow("latest.json")
     expect(() => cleanupPlan(objects.filter((object) => !object.Key.endsWith("2026.8.5.zip")), pointers, base)).toThrow("Incomplete retained release")
     expect(() => cleanupPlan(objects, { ...pointers, "latest-v2.yml": "version: 2026.10.1\nfiles: []" }, base)).toThrow("Invalid retention references")
+    expect(() => cleanupPlan(objects, { ...pointers, "latest-v2-linux-arm64.yml": "version: 2026.10.1\nfiles: []" }, base)).toThrow("Invalid retention references")
   })
 
   // Execute the real CLI at its AWS boundary, including the read-before-delete
@@ -131,11 +155,11 @@ fs.writeFileSync(state, JSON.stringify(data));
   test("previews without deleting, applies and verifies, and leaves no further candidates", () => {
     const preview = runCleanup("preview")
     expect(preview.status, preview.stderr).toBe(0)
-    expect(preview.stdout).toContain("Cleanup preview: 5 installers")
+    expect(preview.stdout).toContain("Cleanup preview: 6 installers")
     expect(preview.data.calls).not.toContain("delete-objects")
     const applied = runCleanup("apply")
     expect(applied.status, applied.stderr).toBe(0)
-    expect(applied.stdout).toContain("Cleanup verified: 5 installers removed")
+    expect(applied.stdout).toContain("Cleanup verified: 6 installers removed")
     expect(cleanupPlan(applied.data.objects, pointers, base)).toEqual([])
   })
 
@@ -155,6 +179,101 @@ fs.writeFileSync(state, JSON.stringify(data));
     expect(failed.status).toBe(1)
     expect(failed.stderr).toContain("AccessDenied")
     expect(failed.stdout).not.toContain("Cleanup verified")
+  })
+
+  // The first Linux-enabled release must mirror when `latest-v2-linux-arm64.yml`
+  // does not exist on R2 yet, while still enforcing rollback checks on existing
+  // pointers and uploading the deb with the right content type.
+  function runFirstLinuxMirror() {
+    const dir = mkdtempSync(join(tmpdir(), "r2-first-linux-test-"))
+    const stateFile = join(dir, "state.json")
+    const latest = "2026.10.2"
+    const assets = releaseAssetNames(latest)
+    const releaseAssets: Record<string, string> = Object.fromEntries(assets.map((name) => [name, "binary"]))
+    for (const target of RELEASE_TARGETS) {
+      releaseAssets[target.metadata] = `version: ${latest}\nfiles:\n  - url: pawwork-${target.os}-${target.arch}-${latest}.${target.updaterExt}\n`
+    }
+    const initialObjects = [
+      ...objects,
+      ...Object.entries(pointers).filter(([key]) => key !== "latest-v2-linux-arm64.yml")
+        .map(([Key, value]) => ({ Key, Size: value.length })),
+    ]
+    const state = {
+      objects: initialObjects,
+      pointers: Object.fromEntries(Object.entries(pointers).filter(([key]) => key !== "latest-v2-linux-arm64.yml")),
+      assets: releaseAssets,
+      uploads: [] as string[],
+      contentTypes: {} as Record<string, string>,
+    }
+    writeFileSync(stateFile, JSON.stringify(state))
+    writeFileSync(join(dir, "gh"), `#!/usr/bin/env node
+const fs = require('node:fs');
+const path = require('node:path');
+const state = JSON.parse(fs.readFileSync(process.env.MIRROR_TEST_STATE, 'utf8'));
+const args = process.argv.slice(2);
+const pattern = args[args.indexOf('--pattern') + 1];
+if (!(pattern in state.assets)) { console.error('missing asset ' + pattern); process.exit(1); }
+fs.writeFileSync(path.join(args[args.indexOf('--dir') + 1], pattern), state.assets[pattern]);
+`, { mode: 0o755 })
+    writeFileSync(join(dir, "aws"), `#!/usr/bin/env node
+const fs = require('node:fs');
+const file = process.env.MIRROR_TEST_STATE;
+const state = JSON.parse(fs.readFileSync(file, 'utf8'));
+const args = process.argv.slice(2);
+if (args[1] === 's3' && args[2] === 'cp') {
+  const key = args[3].replace(/^s3:\\/\\/[^/]+\\//, '');
+  const size = fs.statSync(args[2]).size;
+  state.uploads.push(key);
+  state.contentTypes[key] = args[args.indexOf('--content-type') + 1];
+  state.pointers[key] = fs.readFileSync(args[2], 'utf8');
+  state.objects = state.objects.filter(o => o.Key !== key);
+  state.objects.push({ Key: key, Size: size });
+  console.log('{}');
+} else if (args[1] === 'get-object') {
+  const key = args[args.indexOf('--key') + 1];
+  if (!(key in state.pointers)) {
+    console.error('An error occurred (NoSuchKey) when calling the GetObject operation: The specified key does not exist.');
+    process.exit(1);
+  }
+  fs.writeFileSync(args[args.indexOf('--key') + 2], state.pointers[key]);
+  console.log('{}');
+} else if (args[1] === 'head-object') {
+  const key = args[args.indexOf('--key') + 1];
+  const obj = state.objects.find(o => o.Key === key);
+  if (!obj) { console.error('not found: ' + key); process.exit(1); }
+  console.log(JSON.stringify({ ContentLength: obj.Size }));
+} else if (args[1] === 'list-objects-v2') {
+  console.log(JSON.stringify({ Contents: state.objects }));
+} else if (args[1] === 'delete-objects') {
+  const keys = JSON.parse(args[args.indexOf('--delete') + 1]).Objects.map(o => o.Key);
+  state.objects = state.objects.filter(o => !keys.includes(o.Key));
+  for (const key of keys) delete state.pointers[key];
+  console.log('{}');
+} else process.exitCode = 1;
+fs.writeFileSync(file, JSON.stringify(state));
+`, { mode: 0o755 })
+    try {
+      const result = spawnSync(process.execPath, ["--import", "tsx", join(import.meta.dirname, "mirror-release-to-r2.ts"),
+        "v2026.10.2", "Astro-Han/pawwork"], {
+        encoding: "utf8",
+        env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, MIRROR_TEST_STATE: stateFile,
+          R2_ACCOUNT_ID: "test", R2_BUCKET: "test", DOWNLOAD_PUBLIC_BASE: base,
+          AWS_ACCESS_KEY_ID: "test", AWS_SECRET_ACCESS_KEY: "test" },
+      })
+      return { ...result, data: JSON.parse(readFileSync(stateFile, "utf8")) }
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  }
+
+  test("mirrors the first Linux release without a pre-existing Linux pointer", () => {
+    const result = runFirstLinuxMirror()
+    expect(result.status, result.stderr).toBe(0)
+    expect(result.stdout).toContain("Mirrored v2026.10.2")
+    expect(result.stdout).toContain("Cleanup verified")
+    expect(result.data.uploads).toContain("latest-v2-linux-arm64.yml")
+    expect(result.data.uploads).toContain("pawwork-linux-arm64-2026.10.2.deb")
+    expect(result.data.contentTypes["pawwork-linux-arm64-2026.10.2.deb"]).toBe("application/vnd.debian.binary-package")
   })
 })
 

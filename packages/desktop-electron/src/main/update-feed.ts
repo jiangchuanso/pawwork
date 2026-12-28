@@ -174,6 +174,16 @@ export function createUpdateFeed(deps: Deps) {
   }
 }
 
+// electron-updater names its channel file per platform: Windows uses the bare
+// channel, Linux appends `-linux-<arch>` for non-x64 architectures, and macOS
+// uses `-mac`. Probing the wrong file makes the reachability check judge a feed
+// the app will never download from.
+export function updateChannelFile(platform: NodeJS.Platform, arch: string, channel: string): string {
+  if (platform === "win32") return `${channel}.yml`
+  if (platform === "linux") return `${channel}-linux-${arch}.yml`
+  return `${channel}-mac.yml`
+}
+
 export function r2Feed(publicBase: string, channel: string, channelFile: string): FeedTarget {
   const base = publicBase.replace(/\/$/, "")
   return { label: "r2", options: { provider: "generic", url: base, channel }, probeUrl: `${base}/${channelFile}` }

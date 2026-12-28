@@ -21,8 +21,10 @@ const completeRelease: GithubRelease = {
     "pawwork-mac-x64-2026.6.1.zip.blockmap",
     "pawwork-win-x64-2026.6.1.exe",
     "pawwork-win-x64-2026.6.1.exe.blockmap",
+    "pawwork-linux-arm64-2026.6.1.deb",
     "latest-v2.yml",
     "latest-v2-mac.yml",
+    "latest-v2-linux-arm64.yml",
   ].map((name) => ({ name, url: `https://api.example.com/assets/${name}`, browser_download_url: `https://example.com/${name}` })),
 }
 
@@ -30,6 +32,7 @@ const metadata = {
   "latest-v2.yml": "version: 2026.6.1\nfiles:\n  - url: pawwork-win-x64-2026.6.1.exe\n",
   "latest-v2-mac.yml":
     "version: 2026.6.1\nfiles:\n  - url: pawwork-mac-arm64-2026.6.1.zip\n  - url: pawwork-mac-x64-2026.6.1.zip\n",
+  "latest-v2-linux-arm64.yml": "version: 2026.6.1\nfiles:\n  - url: pawwork-linux-arm64-2026.6.1.deb\n",
 }
 
 const expectedProvenance = releaseProvenanceAssetNames("2026.6.1")
@@ -59,6 +62,7 @@ describe("releaseProvenanceAssetNames", () => {
       "pawwork-mac-arm64-2026.6.1.commit",
       "pawwork-mac-x64-2026.6.1.commit",
       "pawwork-win-x64-2026.6.1.commit",
+      "pawwork-linux-arm64-2026.6.1.commit",
     ])
   })
 })

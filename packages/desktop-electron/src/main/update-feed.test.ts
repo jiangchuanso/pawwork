@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest"
-import { createUpdateFeed, githubFeed, r2Feed, type FeedTarget } from "./update-feed"
+import { createUpdateFeed, githubFeed, r2Feed, updateChannelFile, type FeedTarget } from "./update-feed"
 
 const R2 = r2Feed("https://dl.pawwork.ai", "latest", "latest-v2-mac.yml")
 const GITHUB = githubFeed("Astro-Han", "pawwork", "latest", "latest-v2-mac.yml")
@@ -207,6 +207,25 @@ describe("update feed download", () => {
     await setup.feed.check() // active = r2, version 0.2.5
     await expect(setup.feed.download()).rejects.toThrow("github re-check timeout")
     expect(setup.calls.download).toBe(1) // only the failed R2 download, no GitHub retry
+  })
+})
+
+describe("update channel file", () => {
+  test("selects the platform- and arch-specific updater metadata filename", () => {
+    expect(updateChannelFile("win32", "x64", "latest-v2")).toBe("latest-v2.yml")
+    expect(updateChannelFile("darwin", "arm64", "latest-v2")).toBe("latest-v2-mac.yml")
+    expect(updateChannelFile("darwin", "x64", "latest-v2")).toBe("latest-v2-mac.yml")
+    expect(updateChannelFile("linux", "arm64", "latest-v2")).toBe("latest-v2-linux-arm64.yml")
+  })
+
+  test("probes the Linux arm64 feed on both R2 and GitHub", () => {
+    const channelFile = updateChannelFile("linux", "arm64", "latest-v2")
+    expect(r2Feed("https://dl.pawwork.ai/", "latest-v2", channelFile).probeUrl).toBe(
+      "https://dl.pawwork.ai/latest-v2-linux-arm64.yml",
+    )
+    expect(githubFeed("Astro-Han", "pawwork", "latest-v2", channelFile).probeUrl).toBe(
+      "https://github.com/Astro-Han/pawwork/releases/latest/download/latest-v2-linux-arm64.yml",
+    )
   })
 })
 
