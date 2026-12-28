@@ -20,6 +20,19 @@ describe("packaged app locations", () => {
       APP_PATH: "dist/mac/PawWork Dev.app",
       EXECUTABLE_PATH: "dist/mac/PawWork Dev.app/Contents/MacOS/PawWork Dev",
     })
+    // Linux uses the lowercase executableName pinned in electron-builder.config.ts.
+    expect(packagedAppEnv("prod", "linux", "arm64")).toEqual({
+      APP_NAME: "PawWork",
+      APP_OUT_DIR: "dist/linux-arm64-unpacked",
+      APP_PATH: "dist/linux-arm64-unpacked/pawwork",
+      EXECUTABLE_PATH: "dist/linux-arm64-unpacked/pawwork",
+    })
+    expect(packagedAppEnv("dev", "linux", "arm64")).toEqual({
+      APP_NAME: "PawWork Dev",
+      APP_OUT_DIR: "dist/linux-arm64-unpacked",
+      APP_PATH: "dist/linux-arm64-unpacked/pawwork-dev",
+      EXECUTABLE_PATH: "dist/linux-arm64-unpacked/pawwork-dev",
+    })
     // Windows has no per-arch directory and the executable is the app itself.
     expect(packagedAppEnv("prod", "win32", "x64")).toEqual({
       APP_NAME: "PawWork",

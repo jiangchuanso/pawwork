@@ -1,4 +1,4 @@
-import { PAWWORK_APP, PAWWORK_RELEASE_OWNER, isPawWorkChannel, type PawWorkChannel } from "../src/main/app-identity.ts"
+import { PAWWORK_APP, PAWWORK_RELEASE_OWNER, isPawWorkChannel, linuxExecutableName, type PawWorkChannel } from "../src/main/app-identity.ts"
 import { releaseTarget } from "./release-targets.ts"
 
 // electron-builder's unpacked output layout is not configurable from our config,
@@ -30,8 +30,11 @@ export function packagedAppEnv(
   if (!isPawWorkChannel(channel)) throw new Error(`Unsupported channel: ${channel}`)
   const directory = outDir(platform, arch)
   const name = PAWWORK_APP[channel].name
+  // Linux's executableName is set explicitly in electron-builder.config.ts;
+  // APP_NAME stays the display name.
+  const executable = platform === "linux" ? linuxExecutableName(name) : name
   const appPath =
-    platform === "win32" ? `${directory}/${name}.exe` : platform === "linux" ? `${directory}/${name}` : `${directory}/${name}.app`
+    platform === "win32" ? `${directory}/${name}.exe` : platform === "linux" ? `${directory}/${executable}` : `${directory}/${name}.app`
   return {
     APP_NAME: name,
     APP_OUT_DIR: directory,

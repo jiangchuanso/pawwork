@@ -40,6 +40,12 @@ const LINUX_METADATA_FILES = new Set<string>(
   RELEASE_TARGETS.filter((target) => target.os === "linux").map((target) => target.metadata),
 )
 const LEGACY_TARGETS = RELEASE_TARGETS.filter((target) => target.os !== "linux")
+// v1's channel filenames predate the v2 naming scheme; map them explicitly so
+// cleanup still rejects v1 metadata with empty/incorrect updater references.
+const V1_CHANNEL_TARGETS: Record<string, readonly ReleaseTarget[]> = {
+  "latest-mac.yml": RELEASE_TARGETS.filter((target) => target.os === "mac"),
+  "latest.yml": RELEASE_TARGETS.filter((target) => target.os === "win"),
+}
 const execFileAsync = promisify(execFile)
 
 export type UploadStep = { name: string; cacheControl: string; manifest?: boolean }
@@ -98,11 +104,16 @@ export function cleanupPlan(objects: MirrorObject[], pointers: Record<string, st
     }
   }
   const present = new Set(objects.filter((object) => object.Size > 0).map((object) => object.Key))
+  const manifest = JSON.parse(pointers[MANIFEST_NAME])
   // v1's retained release predates Linux; v2 uses the full target matrix once
-  // its Linux pointer exists.
-  const v2Targets = METADATA_FILES.some((name) => LINUX_METADATA_FILES.has(name) && pointers[name])
-    ? RELEASE_TARGETS
-    : LEGACY_TARGETS
+  // its Linux pointer exists. A missing Linux pointer is only acceptable when
+  // the manifest has not yet published a Linux download — otherwise cleanup
+  // would drop the deb that latest.json still advertises.
+  const hasLinuxPointer = METADATA_FILES.some((name) => LINUX_METADATA_FILES.has(name) && pointers[name])
+  if (!hasLinuxPointer && manifest && "linuxArm64" in manifest) {
+    throw new Error("Missing retention pointer: latest-v2-linux-arm64.yml; latest.json still references Linux")
+  }
+  const v2Targets = hasLinuxPointer ? RELEASE_TARGETS : LEGACY_TARGETS
   const channels = [
     { names: ["latest-mac.yml", "latest.yml"], targets: LEGACY_TARGETS },
     {
@@ -117,8 +128,9 @@ export function cleanupPlan(objects: MirrorObject[], pointers: Record<string, st
     for (const name of names) {
       if (parseUpdaterVersion(pointers[name]) !== version) throw new Error(`Channel version mismatch: ${name}`)
       const refs = pointerReferencedAssets(pointers[name])
-      // Select by declared metadata, never by guessing an OS from the filename.
-      const channelTargets = targets.filter((target) => target.metadata === name)
+      // Select by declared metadata (with explicit v1 aliases), never by
+      // guessing an OS from the filename.
+      const channelTargets = V1_CHANNEL_TARGETS[name] ?? targets.filter((target) => target.metadata === name)
       if (refs.some((ref) => !assets.has(ref)) || channelTargets.some((target) =>
         !refs.includes(releaseAssetName(target, version, target.updaterExt)))) {
         throw new Error(`Invalid retention references: ${name}`)
@@ -128,7 +140,6 @@ export function cleanupPlan(objects: MirrorObject[], pointers: Record<string, st
     if (missing.length) throw new Error(`Incomplete retained release: ${missing.join(", ")}`)
     return version
   })
-  const manifest = JSON.parse(pointers[MANIFEST_NAME])
   const expected = buildManifest(versions[1], publicBase)
   if (!manifest || Object.entries(expected).some(([key, value]) => manifest[key] !== value)) {
     throw new Error("latest.json does not match the v2 update channel")

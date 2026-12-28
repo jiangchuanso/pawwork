@@ -121,7 +121,7 @@ jobs:
               exit 1
             fi
             checked=$((checked + 1))
-          done < <(find "$root/opt" -type f \( -perm /111 -o -name '*.so*' \) -print0)
+          done < <(find "$root/opt" -type f -print0)
           [ "$checked" -gt 0 ] || { echo "::error::no bundled ELF binaries were checked"; exit 1; }
           echo "Verified ${checked} bundled ELF binaries: all GLIBC symbols <= 2.31"
 

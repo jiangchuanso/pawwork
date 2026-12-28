@@ -105,6 +105,15 @@ describe("R2 installer retention", () => {
     expect(() => cleanupPlan(objects.filter((object) => !object.Key.endsWith("2026.8.5.zip")), pointers, base)).toThrow("Incomplete retained release")
     expect(() => cleanupPlan(objects, { ...pointers, "latest-v2.yml": "version: 2026.10.1\nfiles: []" }, base)).toThrow("Invalid retention references")
     expect(() => cleanupPlan(objects, { ...pointers, "latest-v2-linux-arm64.yml": "version: 2026.10.1\nfiles: []" }, base)).toThrow("Invalid retention references")
+    expect(() => cleanupPlan(objects, { ...pointers, "latest-mac.yml": "version: 2026.8.5\nfiles: []" }, base)).toThrow("Invalid retention references")
+    expect(() => cleanupPlan(objects, { ...pointers, "latest.yml": "version: 2026.8.5\nfiles: []" }, base)).toThrow("Invalid retention references")
+  })
+
+  test("refuses cleanup when the Linux pointer is lost but latest.json still advertises Linux", () => {
+    const { "latest-v2-linux-arm64.yml": _linux, ...withoutLinuxPointer } = pointers
+    expect(() => cleanupPlan(objects, withoutLinuxPointer, base)).toThrow(
+      "Missing retention pointer: latest-v2-linux-arm64.yml",
+    )
   })
 
   // Execute the real CLI at its AWS boundary, including the read-before-delete

@@ -3,7 +3,7 @@ import path from "node:path"
 import { fileURLToPath } from "node:url"
 
 import type { Configuration } from "electron-builder"
-import { PAWWORK_APP, PAWWORK_PACKAGE_NAME, PAWWORK_RELEASE_OWNER, PAWWORK_UPDATE_CHANNEL, type PawWorkChannel, localizedPawWorkName, parsePawWorkChannel } from "./src/main/app-identity"
+import { PAWWORK_APP, PAWWORK_PACKAGE_NAME, PAWWORK_RELEASE_OWNER, PAWWORK_UPDATE_CHANNEL, type PawWorkChannel, linuxExecutableName, localizedPawWorkName, parsePawWorkChannel } from "./src/main/app-identity"
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..")
 type GitHubPublishConfig = {
@@ -159,6 +159,9 @@ const getBase = (channel: PawWorkChannel): Configuration => ({
     // Only arm64 is built (see build.yml's linux target); requesting x64 here
     // would make electron-builder package a deb it has no runtime for.
     target: [{ target: "deb", arch: ["arm64"] }],
+    // Keep the unpacked executable and deb /usr/bin link in sync with
+    // packaged-app-env.ts; the default would use the mixed-case product name.
+    executableName: linuxExecutableName(PAWWORK_APP[channel].name),
     category: "Development",
     maintainer: "PawWork",
   },

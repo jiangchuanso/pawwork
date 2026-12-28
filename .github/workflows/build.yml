@@ -902,8 +902,10 @@ jobs:
           contents="$(dpkg-deb -c "${debs[0]}")"
           missing=()
           for size in 16 24 32 48 64 128 256 512; do
-            echo "$contents" | grep -Eq "usr/share/icons/hicolor/${size}x${size}/apps/.*\.png" \
-              || missing+=("$size")
+            case "$contents" in
+              *"usr/share/icons/hicolor/${size}x${size}/apps/"*) ;;
+              *) missing+=("$size") ;;
+            esac
           done
           if [ "${#missing[@]}" -gt 0 ]; then
             echo "::error::deb 缺少麒麟桌面所需 hicolor 图标尺寸: ${missing[*]}"

@@ -19,6 +19,12 @@ export type PawWorkChannel = keyof typeof PAWWORK_APP
 export const PAWWORK_PACKAGE_NAME = "pawwork"
 export const UPDATER_CACHE_DIR_NAME = `${PAWWORK_PACKAGE_NAME}-updater`
 
+// Linux's executable name must be set explicitly so electron-builder's deb
+// layout and packaged-app-env.ts agree on the same path for both channels.
+export function linuxExecutableName(name: string) {
+  return name.toLowerCase().replace(/\s+/g, "-")
+}
+
 // The set of channels is PAWWORK_APP's keys, so membership is asked here rather
 // than re-spelled as a literal union at each parse site. Callers pick the policy
 // for a miss: the app and the packager fall back to dev, the smoke CLI rejects.
