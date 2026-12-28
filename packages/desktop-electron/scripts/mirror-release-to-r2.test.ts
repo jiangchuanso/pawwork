@@ -190,8 +190,14 @@ fs.writeFileSync(state, JSON.stringify(data));
     const latest = "2026.10.2"
     const assets = releaseAssetNames(latest)
     const releaseAssets: Record<string, string> = Object.fromEntries(assets.map((name) => [name, "binary"]))
+    const byMetadata = new Map<string, string[]>()
     for (const target of RELEASE_TARGETS) {
-      releaseAssets[target.metadata] = `version: ${latest}\nfiles:\n  - url: pawwork-${target.os}-${target.arch}-${latest}.${target.updaterExt}\n`
+      const urls = byMetadata.get(target.metadata) ?? []
+      urls.push(`pawwork-${target.os}-${target.arch}-${latest}.${target.updaterExt}`)
+      byMetadata.set(target.metadata, urls)
+    }
+    for (const [metadata, urls] of byMetadata) {
+      releaseAssets[metadata] = `version: ${latest}\nfiles:\n${urls.map((url) => `  - url: ${url}`).join("\n")}\n`
     }
     const initialObjects = [
       ...objects,
