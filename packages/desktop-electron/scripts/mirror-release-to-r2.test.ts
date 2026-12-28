@@ -84,12 +84,13 @@ describe("R2 installer retention", () => {
   })
 
   test("accepts a pre-Linux v2 channel with no Linux pointer or deb", () => {
+    const { linuxArm64: _linux, ...preLinuxManifest } = buildManifest(versions[1], base)
     const preLinuxPointers = {
       "latest-mac.yml": metadata(versions[0], "mac"),
       "latest.yml": metadata(versions[0], "win"),
       "latest-v2-mac.yml": metadata(versions[1], "mac"),
       "latest-v2.yml": metadata(versions[1], "win"),
-      "latest.json": JSON.stringify(buildManifest(versions[1], base)),
+      "latest.json": JSON.stringify(preLinuxManifest),
     }
     const preLinuxObjects = versions.slice(0, 2).flatMap((version) => releaseAssetNames(version, legacyTargets)
       .filter((name) => name.startsWith("pawwork-"))
