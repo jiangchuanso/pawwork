@@ -140,7 +140,8 @@ export function cleanupPlan(objects: MirrorObject[], pointers: Record<string, st
     if (missing.length) throw new Error(`Incomplete retained release: ${missing.join(", ")}`)
     return version
   })
-  const expected = buildManifest(versions[1], publicBase)
+  const expected: Record<string, string> = buildManifest(versions[1], publicBase)
+  if (v2Targets === LEGACY_TARGETS) delete expected.linuxArm64
   if (!manifest || Object.entries(expected).some(([key, value]) => manifest[key] !== value)) {
     throw new Error("latest.json does not match the v2 update channel")
   }
