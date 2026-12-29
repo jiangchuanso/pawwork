@@ -121,10 +121,8 @@ jobs:
               *"statically linked"*) continue ;;
             esac
             symbols="$(objdump -T "$elf" 2>&1)" || {
-              case "$symbols" in
-                *"not a dynamic object"*) continue ;;
-                *) echo "::error::objdump failed on ${elf#"$root"}: $symbols"; exit 1 ;;
-              esac
+              echo "::error::objdump failed on ${elf#"$root"}: $symbols"
+              exit 1
             }
             versions="$(printf '%s\n' "$symbols" | grep -o 'GLIBC_[0-9][0-9.]*' | sort -Vu || true)"
             [ -n "$versions" ] || continue

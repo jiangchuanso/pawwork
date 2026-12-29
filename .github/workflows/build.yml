@@ -826,6 +826,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
           RELEASE_TAG: v${{ steps.package_version.outputs.version }}
           RELEASE_OS: linux
+          RELEASE_ARCH: ${{ matrix.arch_label }}
 
       - name: Package app
         if: ${{ runner.os != 'macOS' && inputs.phase != 'finalize' }}
@@ -834,7 +835,7 @@ jobs:
           set -euo pipefail
 
           publish_flag="never"
-          if [ "${{ inputs.phase || 'submit' }}" = "full" ]; then
+          if [ "${{ inputs.phase || 'submit' }}" = "full" ] && [ "${{ inputs.channel || 'dev' }}" != "dev" ]; then
             publish_flag="always"
           fi
 
