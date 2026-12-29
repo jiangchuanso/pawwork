@@ -106,13 +106,21 @@ jobs:
           dpkg-deb -x "${deb[0]}" "$root"
           checked=0
           while IFS= read -r -d '' elf; do
-            case "$(file -b "$elf")" in
+            info="$(file -b "$elf")"
+            case "$info" in
               *ELF*) ;;
               *) continue ;;
             esac
-            symbols="$(objdump -T "$elf" 2>/dev/null)" || {
-              echo "::error::objdump failed on ${elf#"$root"}"
-              exit 1
+            checked=$((checked + 1))
+            # Statically linked ELFs (e.g. ripgrep) have no dynamic glibc symbols.
+            case "$info" in
+              *"statically linked"*) continue ;;
+            esac
+            symbols="$(objdump -T "$elf" 2>&1)" || {
+              case "$symbols" in
+                *"not a dynamic object"*) continue ;;
+                *) echo "::error::objdump failed on ${elf#"$root"}: $symbols"; exit 1 ;;
+              esac
             }
             versions="$(printf '%s\n' "$symbols" | grep -o 'GLIBC_[0-9][0-9.]*' | sort -Vu || true)"
             [ -n "$versions" ] || continue
@@ -122,7 +130,6 @@ jobs:
               echo "::error::${elf#"$root"} requires GLIBC_${max}, newer than Ubuntu 20.04's 2.31"
               exit 1
             fi
-            checked=$((checked + 1))
           done < <(find "$root/opt" -type f -print0)
           [ "$checked" -gt 0 ] || { echo "::error::no bundled ELF binaries were checked"; exit 1; }
           echo "Verified ${checked} bundled ELF binaries: all GLIBC symbols <= 2.31"
