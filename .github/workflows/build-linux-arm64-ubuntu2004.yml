@@ -104,6 +104,10 @@ jobs:
           root="${RUNNER_TEMP}/deb-root"
           mkdir -p "$root"
           dpkg-deb -x "${deb[0]}" "$root"
+          # Materialize the list so a failing `find` fails the step under set -e
+          # (process substitution would discard its exit status).
+          list="${RUNNER_TEMP}/deb-elf-list.txt"
+          find "$root/opt" -type f -print0 > "$list"
           checked=0
           while IFS= read -r -d '' elf; do
             info="$(file -b "$elf")"
@@ -130,7 +134,7 @@ jobs:
               echo "::error::${elf#"$root"} requires GLIBC_${max}, newer than Ubuntu 20.04's 2.31"
               exit 1
             fi
-          done < <(find "$root/opt" -type f -print0)
+          done < "$list"
           [ "$checked" -gt 0 ] || { echo "::error::no bundled ELF binaries were checked"; exit 1; }
           echo "Verified ${checked} bundled ELF binaries: all GLIBC symbols <= 2.31"
 

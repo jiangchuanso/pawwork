@@ -814,6 +814,19 @@ jobs:
           `gh workflow run build.yml --repo ${{ github.repository }} --ref ${{ needs.create-snapshot-tag.outputs.workflow_ref }} -f phase=finalize -f channel=${{ inputs.channel || 'dev' }} -f arch=${{ matrix.arch_label }} -f source_run_id=${{ github.run_id }} -f source_run_attempt=${{ github.run_attempt }} -f source_ref=${{ github.ref_name }} -f source_sha=${{ github.sha }} -f source_workflow_ref=${{ needs.create-snapshot-tag.outputs.workflow_ref }} -f source_workflow_sha=${{ needs.create-snapshot-tag.outputs.workflow_sha }} -f submission_id=${{ steps.submit_notarization.outputs.submission_id }}`
           EOF
 
+      # Mirror the macOS guard for the Linux target: withdraw this target's
+      # provenance marker before electron-builder replaces the deb, so a partial
+      # upload cannot leave stale metadata vouching for a new installer.
+      - name: Withdraw Linux provenance marker
+        if: ${{ runner.os == 'Linux' && inputs.channel == 'prod' && inputs.phase == 'full' }}
+        run: pnpm exec tsx ./scripts/publish-when-complete.ts --withdraw-marker
+        working-directory: packages/desktop-electron
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: v${{ steps.package_version.outputs.version }}
+          RELEASE_OS: linux
+
       - name: Package app
         if: ${{ runner.os != 'macOS' && inputs.phase != 'finalize' }}
         shell: bash
