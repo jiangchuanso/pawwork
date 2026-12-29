@@ -87,10 +87,8 @@ jobs:
           contents="$(dpkg-deb -c "${debs[0]}")"
           missing=()
           for size in 16 24 32 48 64 128 256 512; do
-            case "$contents" in
-              *"usr/share/icons/hicolor/${size}x${size}/apps/"*) ;;
-              *) missing+=("$size") ;;
-            esac
+            grep -Eq "usr/share/icons/hicolor/${size}x${size}/apps/.*\.png" <<< "$contents" \
+              || missing+=("$size")
           done
           if [ "${#missing[@]}" -gt 0 ]; then
             echo "::error::deb 缺少麒麟桌面所需 hicolor 图标尺寸: ${missing[*]}"
@@ -112,7 +110,11 @@ jobs:
               *ELF*) ;;
               *) continue ;;
             esac
-            versions="$(objdump -T "$elf" 2>/dev/null | grep -o 'GLIBC_[0-9][0-9.]*' | sort -Vu || true)"
+            symbols="$(objdump -T "$elf" 2>/dev/null)" || {
+              echo "::error::objdump failed on ${elf#"$root"}"
+              exit 1
+            }
+            versions="$(printf '%s\n' "$symbols" | grep -o 'GLIBC_[0-9][0-9.]*' | sort -Vu || true)"
             [ -n "$versions" ] || continue
             max="$(printf '%s\n' "$versions" | tail -1)"
             max="${max#GLIBC_}"
